@@ -2,8 +2,7 @@ name: Build RTL9617C TYFZA1 wireless
 
 on:
   workflow_dispatch:
-  push:
-    branches: [merge-tyfza1-wireless]
+  
 
 permissions:
   contents: read
