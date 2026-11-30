@@ -1,22 +1,70 @@
 --- a/net/mac80211/tx.c
 +++ b/net/mac80211/tx.c
-@@ -4650,6 +4650,7 @@ static void ieee80211_8023_xmit(struct ieee80211_sub_if_data *sdata,
+@@ -4841,60 +4841,66 @@ static void ieee80211_8023_xmit(struct ieee80211_sub_if_data *sdata,
  {
  	struct ieee80211_tx_info *info;
- 	struct ieee80211_local *local = sdata->local;
 +	struct ieee80211_supported_band *sband;
- 	struct tid_ampdu_tx *tid_tx;
+ 	struct ieee80211_local *local = sdata->local;
+ 	struct ieee80211_chanctx_conf *chanctx_conf;
+ 	struct tid_ampdu_tx *tid_tx = NULL;
  	struct sk_buff *seg, *next;
  	unsigned int skbs = 0, len = 0;
-@@ -4702,6 +4703,11 @@ static void ieee80211_8023_xmit(struct ieee80211_sub_if_data *sdata,
+ 	u16 queue;
+ 	u8 tid;
+ 
+ 	queue = ieee80211_select_queue(sdata, sta, skb);
+ 	skb_set_queue_mapping(skb, queue);
+ 
+ 	skb = skb_share_check(skb, GFP_ATOMIC);
+ 	if (unlikely(!skb))
+ 		return;
+ 
+ 	ieee80211_aggr_check(sdata, sta, skb);
+ 
+ 	tid = skb->priority & IEEE80211_QOS_CTL_TAG1D_MASK;
+ 
+ 	if (sta)
+ 		tid_tx = rcu_dereference(sta->ampdu_mlme.tid_tx[tid]);
+ 	if (tid_tx) {
+ 		if (!test_bit(HT_AGG_STATE_OPERATIONAL, &tid_tx->state)) {
+ 			/* fall back to non-offload slow path */
+ 			__ieee80211_subif_start_xmit(skb, dev, 0,
+ 						     IEEE80211_TX_CTRL_MLO_LINK_UNSPEC,
+ 						     NULL);
+ 			return;
+ 		}
+ 
+ 		if (tid_tx->timeout)
+ 			tid_tx->last_tx = jiffies;
+ 	}
+ 
+ 	skb = ieee80211_tx_skb_fixup(skb, ieee80211_sdata_netdev_features(sdata));
+ 	if (!skb)
+ 		return;
+ 
+ 	info = IEEE80211_SKB_CB(skb);
+ 	memset(info, 0, sizeof(*info));
+ 
+ 	info->hw_queue = sdata->vif.hw_queue[queue];
+ 
+ 	if (sdata->vif.type == NL80211_IFTYPE_AP_VLAN)
  		sdata = container_of(sdata->bss,
  				     struct ieee80211_sub_if_data, u.ap);
  
-+	sband = ieee80211_get_sband(sdata);
-+	if (unlikely(!sband))
-+		goto out_free;
-+	info->band = sband->band;
-+
- 	info->flags |= IEEE80211_TX_CTL_HW_80211_ENCAP;
- 	info->control.vif = &sdata->vif;
+ 	/* MLD transmissions must not rely on the band */
+ 	if (!ieee80211_vif_is_mld(&sdata->vif)) {
+ 		chanctx_conf = rcu_dereference(sdata->vif.bss_conf.chanctx_conf);
+ 		if (unlikely(!chanctx_conf)) {
+ 			kfree_skb_list(skb);
+ 			return;
+ 		}
+-		info->band = chanctx_conf->def.chan->band;
++		sband = ieee80211_get_sband(sdata);
++		if (unlikely(!sband)) {
++			kfree_skb_list(skb);
++			return;
++		}
++		info->band = sband->band;
+ 	}
  
+ 	info->flags |= IEEE80211_TX_CTL_HW_80211_ENCAP;

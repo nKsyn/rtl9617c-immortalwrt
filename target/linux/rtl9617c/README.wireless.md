@@ -47,6 +47,14 @@ this tree's Taurus NI driver:
   notifier from the NI probe (`rtl_wifi_start()` / `rtl_wifi_stop()`).
 - `802-native-wifi-ne.patch` supplies `skb->rtl9617c_wifi_miss`; all 8xx Wi-Fi
   patches use this tree's `CONFIG_ARCH_REALTEK_TAURUS` symbol.
+- `803-mac80211-encap-tx-band.patch` and `824-rtl9617c-wifi-udp-fraglist-ipids.patch`
+  were rebased onto kernel 6.18.64 (MLD band handling and the
+  `CONFIG_RTL9617C_SKB_EXT` guard used by this tree's 664 patch).
+- The AX3000 datapath patch (`833`) is carried together with its PonWRT
+  bridge/UDP local-egress dependencies, rebased as `827` (local UDP egress
+  queue), `828` (linear UDP send checksum), and `829` (neighbour egress).
+  All 8xx Wi-Fi patches were dry-run applied against kernel 6.18.64 with
+  this tree's existing patches before the run.
 
 ## Per-peer hardware routes
 
