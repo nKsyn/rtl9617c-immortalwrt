@@ -47,6 +47,9 @@ jobs:
         run: |
           cp target/linux/rtl9617c/tyfza1-wireless.config .config
           make defconfig
+          # Accept defaults for any new kernel Kconfig symbols so syncconfig
+          # never blocks on an interactive prompt in CI.
+          yes '' | make kernel_oldconfig
           grep -E 'CONFIG_TARGET_rtl9617c|CONFIG_PACKAGE_kmod-rtl-ax-ap|CONFIG_RTL_AX_AP' .config
 
       - name: Build
