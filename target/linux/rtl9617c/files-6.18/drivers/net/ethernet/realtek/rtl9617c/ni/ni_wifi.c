@@ -128,21 +128,10 @@ int rtl9617c_ni_wifi_peer_route(struct device *dev, struct net_device *netdev,
 				const u8 *address, unsigned int destination)
 {
 	struct rtl9617c_ni *ni = rtl_ni_from_dev(dev);
-	struct rtl_fe_port *port;
 
-	if (!ni || !ni->fe || !netdev || !address)
+	if (!ni || !ni->fe)
 		return -ENODEV;
-	mutex_lock(&ni->fe->lock);
-	port = rtl_fe_port_find(ni->fe, netdev);
-	mutex_unlock(&ni->fe->lock);
-	if (!port || port->source != RTL_WIFI_SOURCE)
-		return -ENODEV;
-
-	/* The VIF already owns an FE port identity.  Peer-specific hardware
-	 * flows are not installed here; FE FDB/flowtable rules handle the
-	 * station instead.  Returning success keeps the radio driver's route
-	 * bookkeeping in sync without pinning a stale per-peer entry. */
-	return 0;
+	return rtl_fe_wifi_peer_route(ni->fe, netdev, address, destination);
 }
 EXPORT_SYMBOL_GPL(rtl9617c_ni_wifi_peer_route);
 

@@ -48,11 +48,18 @@ this tree's Taurus NI driver:
 - `802-native-wifi-ne.patch` supplies `skb->rtl9617c_wifi_miss`; all 8xx Wi-Fi
   patches use this tree's `CONFIG_ARCH_REALTEK_TAURUS` symbol.
 
+## Per-peer hardware routes
+
+`rtl_fe_wifi_peer_route()` in `fe/fe_main.c` mirrors PonWRT's station routing:
+a non-zero `destination` registers/updates a peer (STA VIFs use one peer, AP
+VIFs match by station MAC) and rewrites the MCGID of every installed flow
+whose output is that VIF. Each action entry is aged out, patched in the
+shared action table and re-published. A zero `destination` withdraws the peer
+and restores the port's default MCGID. Peer records are released when the
+FE port is flushed, removed or destroyed.
+
 ## Remaining limitations
 
-- `rtl9617c_ni_wifi_peer_route()` validates the VIF's FE port but does not
-  install a peer-specific hardware flow; station traffic falls back to FE FDB
-  / flowtable rules.
 - This branch has **not** been compile-tested or flashed.
 
 ## PE firmware

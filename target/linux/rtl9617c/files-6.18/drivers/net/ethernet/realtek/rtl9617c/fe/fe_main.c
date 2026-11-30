@@ -20,12 +20,14 @@
 #include <linux/unaligned.h>
 #include <linux/uaccess.h>
 #include <net/arp.h>
+#include <net/cfg80211.h>
 #include <net/flow_offload.h>
 #include <net/ip_tunnels.h>
 #include <net/ndisc.h>
 #include <net/pkt_cls.h>
 
 #include "../ni/ni_te_flow.h"
+#include "../rtl9617c-wifi-format.h"
 #include "fe_priv.h"
 #include "fe_cls.h"
 #include "fe_mcast.h"
@@ -106,6 +108,39 @@ struct rtl_fe_port *rtl_fe_port_find(struct rtl_fe *fe, struct net_device *netde
 static struct rtl_fe_flow *rtl_fe_flow_find(struct rtl_fe *fe, unsigned long cookie)
 {
 	return rhashtable_lookup_fast(&fe->cookies, &cookie, rtl_fe_flow_params);
+}
+
+/* A station VIF has one peer at a time; an AP VIF tracks each associated
+ * station by its MAC so a route change only rewrites that station's flows. */
+static bool fe_wifi_client(const struct rtl_fe_port *port)
+{
+	return port->netdev->ieee80211_ptr &&
+	       port->netdev->ieee80211_ptr->iftype == NL80211_IFTYPE_STATION;
+}
+
+static struct rtl_fe_wifi_peer *fe_wifi_peer(struct rtl_fe *fe,
+					      struct rtl_fe_port *port,
+					      const u8 *address)
+{
+	struct rtl_fe_wifi_peer *peer;
+
+	list_for_each_entry(peer, &fe->wifi_peers, list)
+		if (peer->port == port &&
+		    (fe_wifi_client(port) ||
+		     ether_addr_equal(peer->address, address)))
+			return peer;
+	return NULL;
+}
+
+static void fe_wifi_forget_port(struct rtl_fe *fe, struct rtl_fe_port *port)
+{
+	struct rtl_fe_wifi_peer *peer, *next;
+
+	list_for_each_entry_safe(peer, next, &fe->wifi_peers, list)
+		if (peer->port == port) {
+			list_del(&peer->list);
+			kfree(peer);
+		}
 }
 
 static void rtl_fe_collect_ports(struct rtl_fe *fe)
@@ -2677,6 +2712,8 @@ static int rtl_fe_flush_locked(struct rtl_fe *fe, struct rtl_fe_port *port)
 	struct rtl_fe_flow *flow, *next;
 	int ret;
 
+	if (port)
+		fe_wifi_forget_port(fe, port);
 	list_for_each_entry_safe(flow, next, &fe->flows, list) {
 		if (flow->input != port && flow->output != port)
 			continue;
@@ -2814,6 +2851,7 @@ void rtl_fe_remove_port(struct rtl_fe *fe, struct net_device *netdev)
 	mutex_lock(&fe->lock);
 	port = rtl_fe_port_find(fe, netdev);
 	if (port) {
+		fe_wifi_forget_port(fe, port);
 		port->retired = true;
 		list_for_each_entry_safe(flow, next, &fe->flows, list) {
 			if (flow->input != port && flow->output != port)
@@ -2841,6 +2879,82 @@ int rtl_fe_flush_port(struct rtl_fe *fe, struct net_device *netdev)
 	mutex_unlock(&fe->lock);
 	return ret;
 }
+
+/* Redirect (destination != 0) or withdraw (destination == 0) the hardware
+ * output of every installed flow for one Wi-Fi peer.  The MCGID lives in the
+ * shared action table, so each affected entry must be aged out, patched and
+ * re-published rather than rewriting the whole flow. */
+int rtl_fe_wifi_peer_route(struct rtl_fe *fe, struct net_device *netdev,
+			   const u8 *address, unsigned int destination)
+{
+	struct rtl_fe_port *port;
+	struct rtl_fe_wifi_peer *peer;
+	struct rtl_fe_flow *flow;
+	u32 words[RTL_FE_ACTION_MAX_WORDS];
+	u8 *action;
+	int ret = 0;
+
+	if (!fe || !netdev || !address)
+		return -ENODEV;
+
+	mutex_lock(&fe->lock);
+	port = rtl_fe_port_find(fe, netdev);
+	if (!port || port->source != RTL_WIFI_SOURCE || port->retired) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+
+	peer = fe_wifi_peer(fe, port, address);
+	if (destination && !peer) {
+		peer = kzalloc(sizeof(*peer), GFP_KERNEL);
+		if (!peer) {
+			ret = -ENOMEM;
+			goto unlock;
+		}
+		peer->port = port;
+		ether_addr_copy(peer->address, address);
+		list_add_tail(&peer->list, &fe->wifi_peers);
+	}
+	if (destination)
+		peer->destination = destination;
+
+	list_for_each_entry(flow, &fe->flows, list) {
+		if (!flow->installed || !flow->published || flow->deleting ||
+		    flow->output != port ||
+		    (!fe_wifi_client(port) &&
+		     !ether_addr_equal(flow->destination, address)))
+			continue;
+
+		ret = rtl_fe_age_write(fe, flow->hash_index, 0);
+		if (ret)
+			goto unlock;
+		ret = rtl_fe_cache_command(fe, flow->hash_index, flow->crc16, 1);
+		if (ret)
+			goto unlock;
+
+		action = fe->memory + RTL_FE_ACTION_OFFSET +
+			 flow->hash_index * RTL_FE_ACTION_BYTES;
+		memcpy(words, action, sizeof(words));
+		rtl_fe_action_set_mode(words, RTL_FE_MCGID,
+				       destination ? destination : port->destination,
+				       fe->napt6_active);
+		memcpy(action, words, sizeof(words));
+		dma_wmb();
+
+		ret = rtl_fe_age_write(fe, flow->hash_index, 1);
+		if (ret)
+			goto unlock;
+	}
+
+	if (!destination && peer) {
+		list_del(&peer->list);
+		kfree(peer);
+	}
+unlock:
+	mutex_unlock(&fe->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(rtl_fe_wifi_peer_route);
 
 int rtl_fe_set_itu_paths(struct rtl_fe *fe, struct net_device *netdev,
 			 const struct rtl_itu_paths *paths)
@@ -3571,6 +3685,7 @@ struct rtl_fe *rtl_fe_create(struct device *dev, struct regmap *regs,
 	INIT_LIST_HEAD(&fe->ports);
 	INIT_LIST_HEAD(&fe->flows);
 	INIT_LIST_HEAD(&fe->retries);
+	INIT_LIST_HEAD(&fe->wifi_peers);
 	INIT_LIST_HEAD(&fe->bridge_flows);
 	INIT_LIST_HEAD(&fe->dest_macs);
 	INIT_LIST_HEAD(&fe->blocks);
@@ -3697,6 +3812,14 @@ void rtl_fe_destroy(struct rtl_fe *fe)
 	list_for_each_entry_safe(port, next, &fe->ports, list) {
 		list_del(&port->list);
 		kfree(port);
+	}
+	{
+		struct rtl_fe_wifi_peer *peer, *peer_next;
+
+		list_for_each_entry_safe(peer, peer_next, &fe->wifi_peers, list) {
+			list_del(&peer->list);
+			kfree(peer);
+		}
 	}
 	dma_free_coherent(fe->dev, RTL_FE_MEMORY_BYTES, fe->memory, fe->dma);
 	kvfree(fe->itu_paths);

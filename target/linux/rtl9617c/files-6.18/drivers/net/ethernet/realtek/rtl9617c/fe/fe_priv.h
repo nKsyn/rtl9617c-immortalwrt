@@ -62,6 +62,13 @@ struct rtl_fe_port {
 	bool retired;
 };
 
+struct rtl_fe_wifi_peer {
+	struct list_head list;
+	struct rtl_fe_port *port;
+	u8 address[ETH_ALEN];
+	unsigned int destination;
+};
+
 struct rtl_fe_mac {
 	unsigned int users;
 	u32 saved[RTL_FE_SMAC_WORDS];
@@ -234,6 +241,7 @@ struct rtl_fe {
 	struct list_head ports;
 	struct list_head flows;
 	struct list_head retries;
+	struct list_head wifi_peers;
 	struct list_head bridge_flows;
 	struct list_head dest_macs;
 	struct list_head blocks;
