@@ -1,0 +1,66 @@
+name: Build RTL9617C TYFZA1 wireless
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [merge-tyfza1-wireless]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rtl9617c-tyfza1-wireless-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint \
+            binutils bison build-essential bzip2 ccache clang cmake cpio curl \
+            device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf help2man intltool lib32gcc-s1 \
+            libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp \
+            ninja-build p7zip patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto \
+            xxd zlib1g-dev zstd
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure
+        run: |
+          cp target/linux/rtl9617c/tyfza1-wireless.config .config
+          make defconfig
+          grep -E 'CONFIG_TARGET_rtl9617c|CONFIG_PACKAGE_kmod-rtl-ax-ap|CONFIG_RTL_AX_AP' .config
+
+      - name: Build
+        run: |
+          set -o pipefail
+          make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-firmware-and-log
+          path: |
+            bin/targets/rtl9617c/generic/**
+            build.log
+          if-no-files-found: warn
