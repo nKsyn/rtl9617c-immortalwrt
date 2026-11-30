@@ -45,7 +45,7 @@
  }
  EXPORT_IPV6_MOD_GPL(udp_cmsg_send);
  
-+#if defined(CONFIG_ARCH_RTL9617C) && IS_BUILTIN(CONFIG_BRIDGE)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && IS_BUILTIN(CONFIG_BRIDGE)
 +static int br_local_udp_fast_sendmsg(struct sock *sk, struct msghdr *msg,
 +				     size_t len)
 +{
@@ -187,7 +187,7 @@
  	if (msg->msg_flags & MSG_OOB) /* Mirror BSD error message compatibility */
  		return -EOPNOTSUPP;
  
-+#if defined(CONFIG_ARCH_RTL9617C) && IS_BUILTIN(CONFIG_BRIDGE)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && IS_BUILTIN(CONFIG_BRIDGE)
 +	if (!usin && !msg->msg_controllen &&
 +	    !(msg->msg_flags & (MSG_MORE | MSG_CONFIRM | MSG_PROBE |
 +				MSG_ZEROCOPY | MSG_SPLICE_PAGES)) &&
@@ -212,7 +212,7 @@
 @@ -121,8 +121,8 @@
  }
  
- #ifdef CONFIG_ARCH_RTL9617C
+ #ifdef CONFIG_ARCH_REALTEK_TAURUS
 -#define BR_LOCAL_UDP_BURST_NS (64 * NSEC_PER_USEC)
 -#define BR_LOCAL_UDP_BATCH_NS (360 * NSEC_PER_USEC)
 +#define BR_LOCAL_UDP_BATCH_PKTS 56

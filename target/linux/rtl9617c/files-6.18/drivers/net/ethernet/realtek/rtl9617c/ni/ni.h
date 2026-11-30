@@ -17,6 +17,7 @@
 #include <net/page_pool/helpers.h>
 
 #include "rtl9617c_ni.h"
+#include "rtl9617c-wifi-format.h"
 #include "ni_te_flow.h"
 #include "rtl9617c_regs.h"
 
@@ -302,6 +303,9 @@ struct rtl9617c_ni {
 	struct rtl9617c_ni_port *ports[RTL_NI_PORTS];
 	struct net_device __rcu *rx_dev[RTL_NI_PORTS];
 	struct rtl9617c_ni_endpoint __rcu *pon;
+	struct rtl9617c_ni_wifi_endpoint __rcu *wifi[RTL9617C_WIFI_ID_MAX + 1];
+	atomic_long_t wifi_forwarded;
+	atomic_long_t wifi_missed;
 	u8 mac[ETH_ALEN];
 	bool serdes_on;
 	bool serdes_ready;
@@ -371,6 +375,11 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 			 struct sk_buff *skb,
 			 const struct rtl9617c_ni_frame *frame,
 			 unsigned int mtu, bool *consumed, bool *used_sg);
+int rtl_ni_dma_tx_wifi(struct rtl9617c_ni *ni, struct sk_buff *skb,
+		       unsigned int id);
+bool rtl_ni_wifi_deliver(struct rtl9617c_ni *ni, struct napi_struct *napi,
+			 struct sk_buff *skb, unsigned int id, bool forwarded,
+			 u8 priority);
 void rtl_ni_tx_hdr_build(struct rtl_ni_tx_hdr *hdr,
 			 const struct rtl9617c_ni_frame *frame,
 			 unsigned int len, bool full_header);

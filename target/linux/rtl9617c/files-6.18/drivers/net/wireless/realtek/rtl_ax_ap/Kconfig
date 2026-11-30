@@ -3,6 +3,7 @@ config RTL_AX_AP
 	tristate "TYFZA1 RTL8852C/RTL8192XB native AP backend"
 	depends on PCI && ARCH_REALTEK_TAURUS && MAC80211 && RTL9617C_NI
 	select FW_LOADER
+	select NETFILTER
 	select MAC80211_LEDS
 	select MAC80211_MESH
 	help

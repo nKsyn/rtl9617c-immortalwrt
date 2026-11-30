@@ -1236,3 +1236,52 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 	writel(DMA_VP_MISC_IRQ_TX, rtl_ni_dma_vp(dma, ring) + DMA_VP_MISC_IRQ);
 	return 0;
 }
+
+/* Reinject an Ethernet frame into the NI L3 lookup path for a registered
+ * Wi-Fi interface.  Unlike ordinary TX this carries no 16-byte DMA_LSO
+ * header: the descriptor control word itself is the NE lookup command. */
+int rtl_ni_dma_tx_wifi(struct rtl9617c_ni *ni, struct sk_buff *skb,
+		       unsigned int id)
+{
+	struct rtl_ni_dma *dma = &ni->dma;
+	struct rtl_ni_dma_ring *ring = &dma->rings[0];
+	unsigned int offset, length = max_t(unsigned int, skb->len, 60);
+	unsigned long flags;
+
+	if (!id || id > RTL9617C_WIFI_ID_MAX || skb->len < ETH_HLEN ||
+	    length > RTL_NI_DMA_BUF_SIZE)
+		return -EINVAL;
+	if (skb_is_gso(skb) || skb_vlan_tag_present(skb) ||
+	    skb->ip_summed == CHECKSUM_PARTIAL)
+		return -EOPNOTSUPP;
+
+	spin_lock_irqsave(&ring->lock, flags);
+	rtl_ni_dma_ring_reclaim(dma, ring);
+	if (!rtl_ni_dma_ring_avail(ring, 1)) {
+		spin_unlock_irqrestore(&ring->lock, flags);
+		return -EBUSY;
+	}
+	offset = ring->head * RTL_NI_DMA_BUF_SIZE;
+	if (skb_copy_bits(skb, 0, ring->bufs + offset, skb->len)) {
+		spin_unlock_irqrestore(&ring->lock, flags);
+		return -EFAULT;
+	}
+	memset(ring->bufs + offset + skb->len, 0, length - skb->len);
+	ring->desc[ring->head].addr =
+		cpu_to_le32(lower_32_bits(ring->bufs_dma + offset));
+	ring->desc[ring->head].ctrl =
+		cpu_to_le32(rtl_wifi_lookup_control(id, length));
+	/* No skb is retained: the NE copy is owned by NI after the kick. */
+	ring->slots[ring->head].skb = NULL;
+	ring->slots[ring->head].map_type = RTL_NI_TX_MAP_NONE;
+	ring->idle_drain_armed = false;
+	dma_wmb();
+	ring->head = (ring->head + 1) & RTL_NI_DMA_MASK;
+	writel(ring->head, rtl_ni_dma_vp(dma, ring) + DMA_VP_WRITE);
+	writel(DMA_VP_MISC_IRQ_TX, rtl_ni_dma_vp(dma, ring) + DMA_VP_MISC_IRQ);
+	spin_unlock_irqrestore(&ring->lock, flags);
+
+	atomic_long_inc(&ni->tx_bounce_pkts);
+	dev_consume_skb_any(skb);
+	return 0;
+}

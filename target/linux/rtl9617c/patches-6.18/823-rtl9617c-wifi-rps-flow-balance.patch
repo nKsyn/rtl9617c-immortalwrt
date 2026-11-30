@@ -4,7 +4,7 @@
  	struct napi_struct		*napi;
  	struct netdev_queue_config	qcfg;
  	struct pp_memory_provider_params mp_params;
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_RFS_ACCEL)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_RFS_ACCEL)
 +	struct rps_dev_flow_table __rcu	*rtl9617c_wifi_rps;
 +#endif
  } ____cacheline_aligned_in_smp;
@@ -16,7 +16,7 @@
   */
  struct rps_dev_flow_table {
  	u8			log;
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_RFS_ACCEL)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_RFS_ACCEL)
 +	u8			wifi_next_cpu;
 +#endif
  	struct rcu_head		rcu;
@@ -28,7 +28,7 @@
  	return rflow;
  }
  
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_RFS_ACCEL)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_RFS_ACCEL)
 +static s32 rtl9617c_wifi_rps_pending(unsigned int cpu)
 +{
 +	struct softnet_data *sd = &per_cpu(softnet_data, cpu);
@@ -81,7 +81,7 @@
  		goto done;
  
  	sock_flow_table = rcu_dereference(net_hotdata.rps_sock_flow_table);
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_RFS_ACCEL)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_RFS_ACCEL)
 +	if (skb->rtl9617c_wifi_miss && !sock_flow_table && map && map->len == 2) {
 +		struct rps_dev_flow_table *wifi_table;
 +

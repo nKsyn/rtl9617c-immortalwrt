@@ -1591,6 +1591,19 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
 	rcu_read_unlock();
 }
 
+/* Wi-Fi EPPs carry an NE interface ID in the EPP length word (or in the
+ * internal header metadata for an FE miss).  Those skbs belong to the radio
+ * endpoint, not to the LAN/PON netdev map used by rtl_ni_qm_deliver(). */
+static void rtl_ni_qm_ingress_skb(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
+				  u32 cmd, u32 h0, u32 h1, bool csum,
+				  unsigned int wifi_id, bool wifi_forwarded)
+{
+	if (wifi_id && rtl_ni_wifi_deliver(rxq->ni, &rxq->napi, skb, wifi_id,
+					   wifi_forwarded, h1 & 7))
+		return;
+	rtl_ni_qm_deliver(rxq, skb, cmd, h0, h1, csum);
+}
+
 int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 {
 	struct rtl9617c_ni *ni = rxq->ni;
@@ -1614,9 +1627,11 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 			void *entry = rxq->ring + voq * RTL_NI_QM_RING_SIZE +
 				      rxq->read[voq];
 			unsigned int eq, len, hdr, sync_len;
+			unsigned int wifi_id = 0;
+			bool wifi_forwarded = false;
 			struct page *page, *new_page = NULL;
 			struct sk_buff *skb;
-			u32 cmd, dma, h0, h1;
+			u32 cmd, dma, h0, h1, length_word;
 			int eq_slot, slot_idx;
 			void *va, *data;
 
@@ -1650,6 +1665,34 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 			len = FIELD_GET(QM_HDR_LEN, h1);
 			if (h0 & QM_HDR_EXT)
 				len -= 8;
+
+			/* A non-zero EPP ID means FE already forwarded this frame
+			 * to a Wi-Fi VIF; the compact length includes the 16-byte
+			 * internal NE header. */
+			length_word = get_unaligned_le32(entry + 4);
+			wifi_id = rtl_wifi_epp_id(length_word);
+			wifi_forwarded = !!wifi_id;
+			if (wifi_forwarded) {
+				int payload = rtl_wifi_epp_length(length_word,
+					RTL_NI_QM_DATA_SIZE - RTL_WIFI_INTERNAL_BYTES);
+
+				if (payload < 0) {
+					atomic_long_inc(&ni->rx_errors);
+					rtl_ni_qm_retire(rxq, voq, cmd, true);
+					continue;
+				}
+				len = payload;
+				hdr = RTL_WIFI_INTERNAL_BYTES;
+			} else if (FIELD_GET(QM_HDR_SOURCE, h1) == RTL_WIFI_SOURCE &&
+				   (h0 & QM_HDR_EXT)) {
+				/* Full Header CPU reason != 15 identifies an FE
+				 * miss for a Wi-Fi VIF. */
+				u32 metadata = get_unaligned_be32(data + 12);
+
+				if (((metadata >> 8) & 15) != 15)
+					wifi_id = metadata & 255;
+			}
+
 			if ((cmd & QM_CMD_VALID) != QM_CMD_VALID || len < ETH_HLEN ||
 			    len > RTL_NI_QM_DATA_SIZE - hdr) {
 				atomic_long_inc(&ni->rx_errors);
@@ -1700,8 +1743,9 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 							  FIELD_PREP(QM_CMD_EQ, eq);
 						rtl_ni_qm_retire(rxq, voq, new_cmd, true);
 						zc_pkts++;
-						rtl_ni_qm_deliver(rxq, skb, cmd,
-								  h0, h1, csum);
+						rtl_ni_qm_ingress_skb(rxq, skb, cmd,
+							h0, h1, csum, wifi_id,
+							wifi_forwarded);
 						continue;
 					}
 					page_pool_put_full_page(rxq->pool, new_page, true);
@@ -1728,7 +1772,8 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 						   sync_len, DMA_FROM_DEVICE);
 			rtl_ni_qm_retire(rxq, voq, cmd, true);
 			if (likely(skb))
-				rtl_ni_qm_deliver(rxq, skb, cmd, h0, h1, csum);
+				rtl_ni_qm_ingress_skb(rxq, skb, cmd, h0, h1, csum,
+						      wifi_id, wifi_forwarded);
 		}
 	}
 

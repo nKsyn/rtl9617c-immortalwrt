@@ -14,6 +14,8 @@
 #include <linux/smp.h>
 #include <linux/unaligned.h>
 
+#include <linux/rtl9617c-wifi.h>
+
 #include "ni.h"
 #include "ni_ext.h"
 #include "fe/fe.h"
@@ -812,6 +814,10 @@ static int rtl_ni_probe(struct platform_device *pdev)
 
 	rtl_ni_mib_init(ni);
 	rtl_ni_qm_register_ni(ni);
+	ret = rtl_wifi_start(ni->dev);
+	if (ret)
+		dev_warn(dev, "NI Wi-Fi notifier unavailable: %d; LAN ports retained\n",
+			 ret);
 
 	dev_info(dev, "rtl_ni_probe succeeded (rxq=%u, txq=%u)\n",
 		 ni->qm.num_rxq, ni->dma.num_rings);
@@ -850,6 +856,7 @@ static void rtl_ni_remove(struct platform_device *pdev)
 {
 	struct rtl9617c_ni *ni = platform_get_drvdata(pdev);
 
+	rtl_wifi_stop();
 	rtl_ni_qm_unregister_ni(ni);
 	rtl_ni_mib_exit(ni);
 	rtl_ni_ports_unregister(ni);

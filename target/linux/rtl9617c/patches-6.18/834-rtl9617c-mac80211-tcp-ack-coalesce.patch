@@ -13,7 +13,7 @@
  	return true;
  }
  
-+#ifdef CONFIG_ARCH_RTL9617C
++#ifdef CONFIG_ARCH_REALTEK_TAURUS
 +static bool ieee80211_coalesce_pure_tcp_ack(const struct ieee80211_fast_tx *fast_tx,
 +					    struct sk_buff *head,
 +					    const struct sk_buff *skb)
@@ -110,7 +110,7 @@
  		max_amsdu_len = min_t(int, max_amsdu_len,
  				      sta->sta.cur->max_tid_amsdu_len[tid]);
  
-+#ifdef CONFIG_ARCH_RTL9617C
++#ifdef CONFIG_ARCH_REALTEK_TAURUS
 +	/* Linearize only page-crossing segments so seven TCP subframes stay
 +	 * within the 14-fragment hardware WP descriptor limit. */
 +	if (max_frags && skb_shinfo(skb)->nr_frags > 1 && skb->len <= 1600)
@@ -124,7 +124,7 @@
  	if (!head || skb_is_gso(head))
  		goto out;
  
-+#ifdef CONFIG_ARCH_RTL9617C
++#ifdef CONFIG_ARCH_REALTEK_TAURUS
 +	if (ieee80211_coalesce_pure_tcp_ack(fast_tx, head, skb)) {
 +		coalesced = true;
 +		ret = true;

@@ -22,6 +22,29 @@ struct rtl9617c_ni_endpoint {
 	void (*update_features)(struct rtl9617c_ni_endpoint *endpoint);
 };
 
+/* Native Wi-Fi (NE) interface registered by the RTL8852C/RTL8192XB backend.
+ * receive() is called from the NI NAPI with skbs carrying a 16-byte internal
+ * EPP header stripped; forwarded=true means FE already rewrote the L2 header. */
+struct rtl9617c_ni_wifi_endpoint {
+	struct net_device *netdev;
+	void (*receive)(struct rtl9617c_ni_wifi_endpoint *endpoint,
+			struct napi_struct *napi, struct sk_buff *skb,
+			bool forwarded);
+};
+
+#define RTL9617C_WIFI_ID_MAX 60
+
+int rtl9617c_ni_wifi_attach(struct device *dev,
+			    struct rtl9617c_ni_wifi_endpoint *endpoint);
+int rtl9617c_ni_wifi_detach(struct device *dev, unsigned int id);
+int rtl9617c_ni_wifi_id(struct device *dev, struct net_device *netdev);
+bool rtl9617c_ni_wifi_enabled(struct device *dev);
+int rtl9617c_ni_wifi_peer_route(struct device *dev, struct net_device *netdev,
+				const u8 *address, unsigned int destination);
+/* Consumes skb on success (0); a negative errno leaves ownership with caller. */
+int rtl9617c_ni_wifi_lookup(struct device *dev, struct sk_buff *skb,
+			    unsigned int id);
+
 struct rtl9617c_ni_frame {
 	u32 header_high;
 	u32 header_low;

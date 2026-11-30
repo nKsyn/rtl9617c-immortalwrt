@@ -3,7 +3,7 @@
 @@ -4921,8 +4921,9 @@
  #ifdef CONFIG_SKB_EXTENSIONS
  enum skb_ext_id {
- #ifdef CONFIG_ARCH_RTL9617C
+ #ifdef CONFIG_ARCH_REALTEK_TAURUS
  	SKB_EXT_RTL9617C_BRIDGE,
 +	SKB_EXT_RTL9617C_UDP_IPIDS,
  #endif
@@ -17,7 +17,7 @@
  
 +#define UDP_GRO_CNT_MAX 64
 +
-+#ifdef CONFIG_ARCH_RTL9617C
++#ifdef CONFIG_ARCH_REALTEK_TAURUS
 +struct rtl9617c_udp_ipids {
 +	__be16 ids[UDP_GRO_CNT_MAX];
 +};
@@ -30,7 +30,7 @@
 @@ -5106,8 +5106,9 @@
  
  static const u8 skb_ext_type_len[] = {
- #ifdef CONFIG_ARCH_RTL9617C
+ #ifdef CONFIG_ARCH_REALTEK_TAURUS
  	[SKB_EXT_RTL9617C_BRIDGE] = SKB_EXT_CHUNKSIZEOF(struct rtl9617c_bridge_frame),
 +	[SKB_EXT_RTL9617C_UDP_IPIDS] = SKB_EXT_CHUNKSIZEOF(struct rtl9617c_udp_ipids),
  #endif
@@ -45,7 +45,7 @@
 -	if (skb_is_gso(skb))
 +	if (skb_is_gso(skb)) {
  		features = gso_features_check(skb, dev, features);
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +		if (skb_ext_exist(skb, SKB_EXT_RTL9617C_UDP_IPIDS))
 +			features &= ~NETIF_F_GSO_MASK;
 +#endif
@@ -58,7 +58,7 @@
  
  
 -#define UDP_GRO_CNT_MAX 64
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +static bool udp4_wifi_gro_flush(struct sk_buff *head, const struct udphdr *udp,
 +			       const struct udphdr *head_udp)
 +{
@@ -89,7 +89,7 @@
  		}
  
 -		flush = gro_receive_network_flush(uh, uh2, p);
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +		if (p->rtl9617c_wifi_miss && NAPI_GRO_CB(skb)->is_flist &&
 +		    !(NAPI_GRO_CB(skb)->encap_mark | NAPI_GRO_CB(p)->encap_mark) &&
 +		    skb->protocol == htons(ETH_P_IP))
@@ -104,7 +104,7 @@
 @@ -1363,5 +1363,9 @@
  	int ihl;
  	int id;
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +	struct rtl9617c_udp_ipids ipids;
 +	unsigned int ipid_index = 0, ipid_count = 0;
 +#endif
@@ -115,7 +115,7 @@
  
  	if (!skb->encapsulation || encap)
  		udpfrag = !!(skb_shinfo(skb)->gso_type & SKB_GSO_UDP);
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +	if (proto == IPPROTO_UDP && (!skb->encapsulation || encap)) {
 +		const struct rtl9617c_udp_ipids *saved;
 +
@@ -136,7 +136,7 @@
  		} else {
 -			if (!fixedid)
 -				iph->id = htons(id++);
-+#if defined(CONFIG_ARCH_RTL9617C) && defined(CONFIG_SKB_EXTENSIONS)
++#if defined(CONFIG_ARCH_REALTEK_TAURUS) && defined(CONFIG_SKB_EXTENSIONS)
 +			if (ipid_index < ipid_count) {
 +				iph->id = ipids.ids[ipid_index++];
 +				skb_ext_del(skb, SKB_EXT_RTL9617C_UDP_IPIDS);

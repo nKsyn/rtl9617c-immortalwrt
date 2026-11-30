@@ -29,17 +29,30 @@ This branch carries the wireless portion of
   original used OpenWrt-tree-relative paths (`wireless-regdb`, `wifi-scripts`).
 - The PE build script now resolves sources under `target/linux/rtl9617c/pe/`.
 
-## Known gaps — read before building
+## Taurus NI Wi-Fi interface port
 
-- PonWRT's `202-native-wifi-ne.patch` was **not** merged: it patches the old
-  `rtl9617c-xram`/`rtl9617c-eth` driver layout, while this tree uses the
-  Taurus NI driver (`drivers/net/ethernet/realtek/rtl9617c/`).
-- `rtl9617c-wifi.c` and `rtl9617c-wifi-format.h` were copied for reference but
-  are **not** added to the driver Makefile. The Taurus NI driver here does not
-  provide the `rtl9617c_ni_wifi_*()` API they require, so the AP driver still
-  has unresolved `rtl9617c_wifi_setup_tc()`, `rtl9617c_wifi_peer_route()` and
-  `rtl9617c_wifi_id()` symbols. Porting that NI API is required before a
-  wireless build can succeed.
+The PonWRT `202-native-wifi-ne.patch` semantics are now provided natively by
+this tree's Taurus NI driver:
+
+- `ni/ni_wifi.c` implements `rtl9617c_ni_wifi_attach()`, `_detach()`, `_id()`,
+  `_enabled()`, `_peer_route()` and `_lookup()`. Each VIF owns an FE port
+  identity (source 18, destination 16, llid = NE interface ID).
+- `ni/ni_dma.c` adds `rtl_ni_dma_tx_wifi()`: an Ethernet frame is reinjected
+  with the NE lookup command in the descriptor control word and no DMA_LSO
+  header, matching the native PonWRT TX path.
+- `ni/ni_qm.c` dispatches EPP frames carrying a Wi-Fi ID to the radio
+  endpoint, including the full-header FE-miss metadata case; ordinary LAN/PON
+  frames keep the existing `rtl_ni_qm_deliver()` path.
+- `rtl9617c-wifi.c` is built into `rtl9617c-ni` and registers its netdevice
+  notifier from the NI probe (`rtl_wifi_start()` / `rtl_wifi_stop()`).
+- `802-native-wifi-ne.patch` supplies `skb->rtl9617c_wifi_miss`; all 8xx Wi-Fi
+  patches use this tree's `CONFIG_ARCH_REALTEK_TAURUS` symbol.
+
+## Remaining limitations
+
+- `rtl9617c_ni_wifi_peer_route()` validates the VIF's FE port but does not
+  install a peer-specific hardware flow; station traffic falls back to FE FDB
+  / flowtable rules.
 - This branch has **not** been compile-tested or flashed.
 
 ## PE firmware
